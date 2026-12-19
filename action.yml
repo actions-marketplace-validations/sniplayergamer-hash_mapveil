@@ -1,0 +1,115 @@
+name: 'mapveil Source Map Audit'
+description: 'Audit JS/CSS source maps offline for sourcesContent leaks, secrets, path leaks, and VLQ errors with SARIF output.'
+author: 'sniplayergamer-hash'
+
+branding:
+  icon: 'shield'
+  color: 'purple'
+
+inputs:
+  path:
+    description: 'Build directory, package root, or file to audit.'
+    required: false
+    default: 'dist'
+  profile:
+    description: 'Audit profile: prod, symbolication, or strict.'
+    required: false
+    default: 'prod'
+  fail-on:
+    description: 'Exit non-zero on: error, warning, or none.'
+    required: false
+    default: 'error'
+  sarif-file:
+    description: 'Optional output path for SARIF 2.1.0 report.'
+    required: false
+    default: ''
+  allow-sources-content:
+    description: 'Set to true to disable MV001 (allow embedded sourcesContent).'
+    required: false
+    default: 'false'
+  allow-public-url:
+    description: 'Set to true to disable MV006 (allow public sourceMappingURL pragmas).'
+    required: false
+    default: 'false'
+  require-debug-id:
+    description: 'Set to true to enforce MV012 (ECMA-426 debugId).'
+    required: false
+    default: 'false'
+
+outputs:
+  errors:
+    description: 'Number of error-level findings.'
+    value: ${{ steps.audit.outputs.errors }}
+  warnings:
+    description: 'Number of warning-level findings.'
+    value: ${{ steps.audit.outputs.warnings }}
+  total-findings:
+    description: 'Total findings reported.'
+    value: ${{ steps.audit.outputs.total_findings }}
+  sarif-file:
+    description: 'Path to generated SARIF file, if requested.'
+    value: ${{ steps.audit.outputs.sarif_file }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run mapveil audit
+      id: audit
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_ALLOW_SOURCES_CONTENT: ${{ inputs.allow-sources-content }}
+        INPUT_ALLOW_PUBLIC_URL: ${{ inputs.allow-public-url }}
+        INPUT_REQUIRE_DEBUG_ID: ${{ inputs.require-debug-id }}
+      run: |
+        set -euo pipefail
+        ARGS=(audit --profile "${INPUT_PROFILE}" --fail-on "${INPUT_FAIL_ON}")
+        if [ "${INPUT_ALLOW_SOURCES_CONTENT}" = "true" ]; then
+          ARGS+=(--allow-sources-content)
+        fi
+        if [ "${INPUT_ALLOW_PUBLIC_URL}" = "true" ]; then
+          ARGS+=(--allow-public-url)
+        fi
+        if [ "${INPUT_REQUIRE_DEBUG_ID}" = "true" ]; then
+          ARGS+=(--require-debug-id)
+        fi
+
+        JSON_TMP="$(mktemp)"
+        trap 'rm -f "${JSON_TMP}"' EXIT
+
+        set +e
+        node "${ACTION_PATH}/bin/mapveil.js" "${ARGS[@]}" --format json --out "${JSON_TMP}" -- "${INPUT_PATH}"
+        EXIT_CODE=$?
+        set -e
+
+        if [ -s "${JSON_TMP}" ] && [ -n "${GITHUB_OUTPUT:-}" ]; then
+          JSON_TMP="${JSON_TMP}" node -e '
+            const fs = require("node:fs");
+            const rep = JSON.parse(fs.readFileSync(process.env.JSON_TMP, "utf8"));
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, `errors=${rep.summary.errors}\n`);
+            fs.appendFileSync(out, `warnings=${rep.summary.warnings}\n`);
+            fs.appendFileSync(out, `total_findings=${rep.summary.totalFindings}\n`);
+          '
+        fi
+
+        if [ "${EXIT_CODE}" -ne 2 ]; then
+          node "${ACTION_PATH}/bin/mapveil.js" "${ARGS[@]}" --fail-on none --format text -- "${INPUT_PATH}"
+          if [ -n "${INPUT_SARIF_FILE}" ]; then
+            node "${ACTION_PATH}/bin/mapveil.js" "${ARGS[@]}" --fail-on none --format sarif --out "${INPUT_SARIF_FILE}" -- "${INPUT_PATH}"
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              INPUT_SARIF_FILE="${INPUT_SARIF_FILE}" node -e '
+                const fs = require("node:fs");
+                const v = process.env.INPUT_SARIF_FILE || "";
+                if (/[\r\n]/.test(v)) throw new Error("Invalid newline in sarif-file input");
+                fs.appendFileSync(process.env.GITHUB_OUTPUT, `sarif_file=${v}\n`);
+              '
+            fi
+          fi
+        fi
+
+        exit "${EXIT_CODE}"

@@ -1,0 +1,44 @@
+# mapveil
+
+> Zero-dependency offline ECMA-426 source map security auditor, secret/path-leak scanner, Base64-VLQ stack-frame resolver, and deterministic production sanitizer for Node.js 18+.
+
+## Quick Reference
+- Repository: https://github.com/sniplayergamer-hash/mapveil
+- Runtime: Node.js >= 18.0.0 (Pure ESM, 0 runtime dependencies, 100% offline)
+- License: MIT
+- Run from GitHub: `npx github:sniplayergamer-hash/mapveil audit dist`
+- Install from GitHub: `npm install --save-dev github:sniplayergamer-hash/mapveil`
+
+## Subcommands
+- `audit <path>` — Audits JS/CSS/MAP files and npm package roots (`--profile prod|symbolication|strict`, `--format text|json|sarif`, `--fail-on error|warning|none`).
+- `sanitize <src>` — Strips `sourcesContent`, inline `data:` maps, and/or external `sourceMappingURL` pragmas; normalizes leaked developer paths; supports `--out`, `--archive-maps`, and `--dry-run`.
+- `resolve <map-file> <line:col>` — Offline Base64-VLQ stack-frame resolver supporting standard v3 and Indexed (`sections`) source maps.
+- `inspect <map-file>` — Prints format, `debugId`, `sourcesContent` byte share, and VLQ segment health.
+
+## Rules (MV001–MV014)
+- `MV001`: Embedded `sourcesContent` source-code disclosure
+- `MV002`: Inline `data:` source map inside JS/CSS bundle
+- `MV003`: Suspected credential/secret inside source map (always masked)
+- `MV004`: Developer absolute path leak (`/Users/...`, `/home/...`, `C:\Users\...`)
+- `MV005`: Localhost / RFC 1918 / internal VCS URL
+- `MV006`: Public `sourceMappingURL` pragma in production bundle
+- `MV007`: Broken/orphaned `sourceMappingURL` target
+- `MV008`: Path traversal, symlink escape, or unsafe URI scheme
+- `MV009`: Invalid ECMA-426 v3 JSON structure or excessive `sections` depth
+- `MV010`: Corrupt Base64-VLQ `mappings` or out-of-bounds index
+- `MV011`: Deprecated `//@ sourceMappingURL=` pragma
+- `MV012`: Missing or mismatched ECMA-426 `debugId`
+- `MV013`: `.map` files exposed to `npm publish` tarball
+- `MV014`: Oversized map (>5 MiB / >80% `sourcesContent`) or sensitive source filename (`.env`, `.npmrc`, `id_rsa`)
+
+## Key Source Files
+- `bin/mapveil.js`: CLI entry point
+- `src/index.js`: Public ESM API (typed via `index.d.ts`)
+- `src/vlq.js`: Base64-VLQ decoder, validator, and binary-search resolver
+- `src/parser.js`: JS/CSS pragma & inline `data:` URI parser, ECMA-426 structural validator
+- `src/secrets.js`: Fail-closed masked secret detector
+- `src/rules.js`: 14 rules (`MV001–MV014`), profiles, and npm publish exposure check
+- `src/audit.js`: Symlink-safe file discovery, audit orchestrator, and inspector
+- `src/sanitize.js`: Deterministic sanitizer and private map archiver
+- `src/reporters.js`: Text, JSON, and SARIF 2.1.0 formatters
+- `action.yml`: Composite GitHub Action

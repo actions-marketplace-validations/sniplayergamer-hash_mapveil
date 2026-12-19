@@ -1,0 +1,7 @@
+{
+  "name": "acme-billing-demo",
+  "version": "1.0.0",
+  "files": [
+    "dist/"
+  ]
+}
